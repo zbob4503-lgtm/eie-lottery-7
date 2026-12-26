@@ -1459,8 +1459,8 @@
         document.getElementById('curPrizeCountBadge').textContent = `总进度 ${stats.drawnQty} / ${stats.totalQty}`;
         document.getElementById('curPrizeMeta').textContent =
           paceInfo.auto
-            ? `一键连续抽出本轮全部 ${stats.totalQty} 个奖品号码，每抽出 1 个停顿 ${paceInfo.label.split(' ')[1]} 自动揭晓下一位`
-            : `逐个手动模式：每次点击或按空格抽 1 个号码，按奖品清单顺序自动推进`;
+            ? `每抽出 1 个停顿 ${paceInfo.label.split(' ')[1]}，抽完当前一类奖品后自动暂停，手动开始抽下一项`
+            : `逐个手动模式：每次点击或按空格抽 1 个号码，抽完当前奖品后自动切到下一项`;
 
         // Pace buttons
         document.querySelectorAll('.pace-btn').forEach(btn => {
@@ -1491,10 +1491,14 @@
             mainText.textContent = '号码池已抽空';
             singleBtn.disabled = true;
           } else {
+            const curPrizeRem = Math.max(0, curPrize.qty - curPrize.winners.length);
+            const isNextCategory = curPrize.winners.length === 0 && stats.drawnQty > 0;
             mainBtn.disabled = false;
             mainText.textContent = paceInfo.auto
-              ? `开始本轮联抽（剩余 ${stats.remainingQty} 个）`
-              : `抽取下一个（剩余 ${stats.remainingQty} 个）`;
+              ? (isNextCategory
+                  ? `开始抽下一项：${curPrize.name}（${curPrizeRem} 个）`
+                  : `开始抽「${curPrize.name}」（剩余 ${curPrizeRem} 个）`)
+              : `抽取「${curPrize.name}」下一个（剩余 ${curPrizeRem} 个）`;
             singleBtn.disabled = false;
           }
           nextBtn.disabled = false;
@@ -1513,9 +1517,12 @@
             setDrumDigits(displayItem.num);
             drum.classList.remove('rolling');
             drum.classList.add('locked');
+            const waitingNextCat = stats.remainingQty > 0 && curPrize.winners.length === 0;
             document.getElementById('statusTag').innerHTML = stats.remainingQty === 0
               ? `<span>✨ ${r.title}全部 ${stats.totalQty} 个中奖号码已揭晓（最新：${padNum(displayItem.num)} 号 · ${displayItem.name}）</span>`
-              : `<span>上次抽出 ${padNum(displayItem.num)} 号（${displayItem.name}）· 本轮剩余 ${stats.remainingQty} 个</span>`;
+              : (waitingNextCat
+                  ? `<span>✅ 上一项已抽完（最新 ${padNum(displayItem.num)} 号）· 准备好后手动开始抽「${curPrize.icon} ${curPrize.name}」</span>`
+                  : `<span>上次抽出 ${padNum(displayItem.num)} 号（${displayItem.name}）· 当前项剩余 ${curPrize.qty - curPrize.winners.length} 个</span>`);
           } else {
             setDrumDigits(0);
             drum.classList.remove('rolling', 'locked');
@@ -1581,6 +1588,7 @@
         stopRequested = false;
         let drawnInBatch = 0;
 
+        let finishedCategoryName = null;
         function finishBatch() {
           cancelTimers();
           isDrawing = false;
@@ -1591,6 +1599,9 @@
           const finalStats = getRoundStats(r);
           if (finalStats.remainingQty === 0 && forcedPrizeIdx == null) {
             showToast(`${r.title}全部 ${finalStats.totalQty} 个奖品号码已揭晓！`);
+          } else if (finishedCategoryName && forcedPrizeIdx == null) {
+            const nextP = r.prizes[getNextOpenPrizeIndex(r)];
+            showToast(`「${finishedCategoryName}」已抽完，准备好后点击开始抽「${nextP.name}」`);
           }
         }
         activeFinishBatch = finishBatch;
@@ -1658,8 +1669,10 @@
               `<span>🎉 恭喜 ${padNum(chosen)} 号获得「${prize.icon} ${prize.name}」（本轮 ${afterStats.drawnQty}/${afterStats.totalQty}）</span>`;
             renderAll();
 
+            const prizeJustDone = prize.winners.length >= prize.qty;
+            if (prizeJustDone) finishedCategoryName = prize.name;
             const afterPace = PACE_CONFIG[state.pace] || PACE_CONFIG.normal;
-            if (!stopRequested && afterPace.auto && drawnInBatch < target && afterStats.remainingQty > 0) {
+            if (!stopRequested && !prizeJustDone && afterPace.auto && drawnInBatch < target && afterStats.remainingQty > 0) {
               drawPhase = 'pausing';
               const pauseDuration = isGrandPrize ? Math.max(afterPace.pauseMs, 1500) : afterPace.pauseMs;
               activeTimeoutId = setTimeout(runOneStep, pauseDuration);
@@ -1801,9 +1814,11 @@
           }
           return;
         }
-        const stats = getRoundStats(getCurrentRound());
+        const r = getCurrentRound();
+        const curPrize = r.prizes[getNextOpenPrizeIndex(r)];
+        const curRem = curPrize ? Math.max(0, curPrize.qty - curPrize.winners.length) : 0;
         const pace = PACE_CONFIG[state.pace] || PACE_CONFIG.normal;
-        drawSequence(pace.auto ? stats.remainingQty : 1);
+        drawSequence(pace.auto ? curRem : 1);
       });
 
       document.getElementById('singleDrawBtn').addEventListener('click', () => {
