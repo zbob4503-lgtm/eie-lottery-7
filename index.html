@@ -1126,7 +1126,7 @@
               { id: 'r2_box',    icon: '📦', name: '收纳箱', qty: 2, winners: [] },
               { id: 'r2_calc',   icon: '🧮', name: '计算器', qty: 2, winners: [] },
               { id: 'r2_kodak',  icon: '📷', name: '柯达胶片机', qty: 1, winners: [] },
-              { id: 'r2_watch',  icon: '⌚', name: '卡西欧电子表（女士）', qty: 1, winners: [] }
+              { id: 'r2_watch',  icon: '⌚', name: '卡西欧电子表', qty: 1, winners: [] }
             ]
           }
         };
@@ -1163,6 +1163,11 @@
           merged.activeRound = parsed.activeRound === 2 ? 2 : 1;
           if (!PACE_CONFIG[merged.pace]) merged.pace = 'normal';
           delete merged.activePrizeIdx;
+          if (merged.rounds && merged.rounds[2] && Array.isArray(merged.rounds[2].prizes)) {
+            merged.rounds[2].prizes.forEach(pr => {
+              if (pr && pr.id === 'r2_watch' && pr.name === '卡西欧电子表（女士）') pr.name = '卡西欧电子表';
+            });
+          }
           return merged;
         } catch (e) {
           return def;
