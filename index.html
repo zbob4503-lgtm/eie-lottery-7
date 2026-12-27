@@ -1197,13 +1197,27 @@
       let audioCtx = null;
       let confirmCallback = null;
 
-      // ==================== AUDIO SYNTHESIZER (Zero External Files) ====================
+      // ==================== AUDIO SYNTHESIZER (Zero External Files, Stage-Loud with Limiter) ====================
+      let audioMaster = null;
       function ensureAudio() {
         if (!state.soundEnabled) return null;
         try {
           if (!audioCtx) {
             const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (Ctx) audioCtx = new Ctx();
+            if (Ctx) {
+              audioCtx = new Ctx();
+              const comp = audioCtx.createDynamicsCompressor();
+              comp.threshold.setValueAtTime(-10, audioCtx.currentTime);
+              comp.knee.setValueAtTime(12, audioCtx.currentTime);
+              comp.ratio.setValueAtTime(8, audioCtx.currentTime);
+              comp.attack.setValueAtTime(0.003, audioCtx.currentTime);
+              comp.release.setValueAtTime(0.15, audioCtx.currentTime);
+              const masterGain = audioCtx.createGain();
+              masterGain.gain.setValueAtTime(1.35, audioCtx.currentTime);
+              comp.connect(masterGain);
+              masterGain.connect(audioCtx.destination);
+              audioMaster = comp;
+            }
           }
           if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
           return audioCtx;
@@ -1214,37 +1228,50 @@
 
       function playTick() {
         const ctx = ensureAudio();
-        if (!ctx) return;
+        if (!ctx || !audioMaster) return;
         const now = ctx.currentTime;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(520 + Math.random() * 180, now);
-        gain.gain.setValueAtTime(0.035, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+        osc.frequency.setValueAtTime(560 + Math.random() * 200, now);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(audioMaster);
         osc.start(now);
-        osc.stop(now + 0.04);
+        osc.stop(now + 0.048);
       }
 
       function playRevealChime(isGrand) {
         const ctx = ensureAudio();
-        if (!ctx) return;
+        if (!ctx || !audioMaster) return;
         const now = ctx.currentTime;
         const notes = isGrand ? [523.25, 659.25, 783.99, 1046.5] : [587.33, 880];
         notes.forEach((freq, i) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = isGrand ? 'triangle' : 'sine';
-          const t = now + i * (isGrand ? 0.09 : 0.06);
+          const t = now + i * (isGrand ? 0.085 : 0.055);
           osc.frequency.setValueAtTime(freq, t);
-          gain.gain.setValueAtTime(isGrand ? 0.14 : 0.1, t);
-          gain.gain.exponentialRampToValueAtTime(0.001, t + (isGrand ? 0.55 : 0.32));
+          gain.gain.setValueAtTime(isGrand ? 0.52 : 0.40, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + (isGrand ? 0.65 : 0.38));
           osc.connect(gain);
-          gain.connect(ctx.destination);
+          gain.connect(audioMaster);
           osc.start(t);
-          osc.stop(t + (isGrand ? 0.6 : 0.35));
+          osc.stop(t + (isGrand ? 0.7 : 0.42));
+
+          if (isGrand) {
+            const sub = ctx.createOscillator();
+            const subGain = ctx.createGain();
+            sub.type = 'sine';
+            sub.frequency.setValueAtTime(freq / 2, t);
+            subGain.gain.setValueAtTime(0.28, t);
+            subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+            sub.connect(subGain);
+            subGain.connect(audioMaster);
+            sub.start(t);
+            sub.stop(t + 0.65);
+          }
         });
       }
 
@@ -1463,8 +1490,8 @@
         document.getElementById('curPrizeCountBadge').textContent = `总进度 ${stats.drawnQty} / ${stats.totalQty}`;
         document.getElementById('curPrizeMeta').textContent =
           paceInfo.auto
-            ? `每抽出 1 个停顿 ${paceInfo.label.split(' ')[1]}，抽完当前一类奖品后自动暂停，手动开始抽下一项`
-            : `逐个手动模式：每次点击或按空格抽 1 个号码，抽完当前奖品后自动切到下一项`;
+            ? `一键一口气连续抽出本轮全部 ${stats.totalQty} 个号码，每抽出 1 个停顿 ${paceInfo.label.split(' ')[1]} 自动推进下一项奖品`
+            : `逐个手动模式：每次点击或按空格抽 1 个号码，按奖品清单顺序自动推进`;
 
         // Pace buttons
         document.querySelectorAll('.pace-btn').forEach(btn => {
@@ -1495,14 +1522,10 @@
             mainText.textContent = '号码池已抽空';
             singleBtn.disabled = true;
           } else {
-            const curPrizeRem = Math.max(0, curPrize.qty - curPrize.winners.length);
-            const isNextCategory = curPrize.winners.length === 0 && stats.drawnQty > 0;
             mainBtn.disabled = false;
             mainText.textContent = paceInfo.auto
-              ? (isNextCategory
-                  ? `开始抽下一项：${curPrize.name}（${curPrizeRem} 个）`
-                  : `开始抽「${curPrize.name}」（剩余 ${curPrizeRem} 个）`)
-              : `抽取「${curPrize.name}」下一个（剩余 ${curPrizeRem} 个）`;
+              ? `开始本轮连抽（一口气抽剩余 ${stats.remainingQty} 个）`
+              : `抽取下一个（剩余 ${stats.remainingQty} 个）`;
             singleBtn.disabled = false;
           }
           nextBtn.disabled = false;
@@ -1521,12 +1544,9 @@
             setDrumDigits(displayItem.num);
             drum.classList.remove('rolling');
             drum.classList.add('locked');
-            const waitingNextCat = stats.remainingQty > 0 && curPrize.winners.length === 0;
             document.getElementById('statusTag').innerHTML = stats.remainingQty === 0
               ? `<span>✨ ${r.title}全部 ${stats.totalQty} 个中奖号码已揭晓（最新：${padNum(displayItem.num)} 号 · ${displayItem.name}）</span>`
-              : (waitingNextCat
-                  ? `<span>✅ 上一项已抽完（最新 ${padNum(displayItem.num)} 号）· 准备好后手动开始抽「${curPrize.icon} ${curPrize.name}」</span>`
-                  : `<span>上次抽出 ${padNum(displayItem.num)} 号（${displayItem.name}）· 当前项剩余 ${curPrize.qty - curPrize.winners.length} 个</span>`);
+              : `<span>上次抽出 ${padNum(displayItem.num)} 号（${displayItem.name}）· 本轮剩余 ${stats.remainingQty} 个</span>`;
           } else {
             setDrumDigits(0);
             drum.classList.remove('rolling', 'locked');
@@ -1673,10 +1693,8 @@
               `<span>🎉 恭喜 ${padNum(chosen)} 号获得「${prize.icon} ${prize.name}」（本轮 ${afterStats.drawnQty}/${afterStats.totalQty}）</span>`;
             renderAll();
 
-            const prizeJustDone = prize.winners.length >= prize.qty;
-            if (prizeJustDone) finishedCategoryName = prize.name;
             const afterPace = PACE_CONFIG[state.pace] || PACE_CONFIG.normal;
-            if (!stopRequested && !prizeJustDone && afterPace.auto && drawnInBatch < target && afterStats.remainingQty > 0) {
+            if (!stopRequested && afterPace.auto && drawnInBatch < target && afterStats.remainingQty > 0) {
               drawPhase = 'pausing';
               const pauseDuration = isGrandPrize ? Math.max(afterPace.pauseMs, 1500) : afterPace.pauseMs;
               activeTimeoutId = setTimeout(runOneStep, pauseDuration);
@@ -1818,11 +1836,9 @@
           }
           return;
         }
-        const r = getCurrentRound();
-        const curPrize = r.prizes[getNextOpenPrizeIndex(r)];
-        const curRem = curPrize ? Math.max(0, curPrize.qty - curPrize.winners.length) : 0;
+        const stats = getRoundStats(getCurrentRound());
         const pace = PACE_CONFIG[state.pace] || PACE_CONFIG.normal;
-        drawSequence(pace.auto ? curRem : 1);
+        drawSequence(pace.auto ? stats.remainingQty : 1);
       });
 
       document.getElementById('singleDrawBtn').addEventListener('click', () => {
