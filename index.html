@@ -907,7 +907,7 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <span class="brand-title">电子信息工程学院 · 迎新晚会抽奖</span>
-      <span id="poolBadge" class="pool-pill">号码池 001–750 · 剩余 750</span>
+      <span id="poolBadge" class="pool-pill">号码池 001–850 · 剩余 850</span>
     </div>
 
     <div class="header-actions">
@@ -1037,12 +1037,12 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">号码范围</div>
-            <div class="setting-desc">默认 1 到 750（修改后仅影响后续抽取）</div>
+            <div class="setting-desc">默认 1 到 850（修改后仅影响后续抽取）</div>
           </div>
           <div style="display:flex; align-items:center; gap:6px;">
             <input id="minNumInput" class="num-input" type="number" min="1" max="999" value="1" />
             <span style="color:var(--muted);">—</span>
-            <input id="maxNumInput" class="num-input" type="number" min="2" max="999" value="750" />
+            <input id="maxNumInput" class="num-input" type="number" min="2" max="999" value="850" />
           </div>
         </div>
 
@@ -1143,7 +1143,7 @@
         const def = {
           activeRound: 1,
           minNum: 1,
-          maxNum: 750,
+          maxNum: 850,
           crossRoundDedup: true,
           pace: 'normal',
           soundEnabled: true,
@@ -1167,6 +1167,10 @@
             merged.rounds[2].prizes.forEach(pr => {
               if (pr && pr.id === 'r2_watch' && pr.name === '卡西欧电子表（女士）') pr.name = '卡西欧电子表';
             });
+          }
+          if (!merged.migratedMax850 && merged.maxNum === 750) {
+            merged.maxNum = 850;
+            merged.migratedMax850 = true;
           }
           return merged;
         } catch (e) {
@@ -1899,6 +1903,7 @@
         }
         state.minNum = rawMin;
         state.maxNum = rawMax;
+        state.migratedMax850 = true;
         state.crossRoundDedup = dedup;
         saveState();
         document.getElementById('settingsModal').classList.remove('open');
